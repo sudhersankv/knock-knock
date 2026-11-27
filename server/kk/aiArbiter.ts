@@ -8,7 +8,8 @@ import { Room, type Player } from './room';
 import { codename } from './match';
 import { loadPack } from './pack';
 import { llmJson } from './llm';
-import { log } from './env';
+import { aiCfg, renderPrompt } from './flags';
+import { ENV, log } from './env';
 import type { Difficulty } from './locks';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -231,7 +232,8 @@ class AiBrain {
       received_from_them: this.deliveries.slice(-4),
       already_sent: this.sentSummaries.slice(-4),
     };
-    const sys = [
+    // OLD prompt construction, kept as the default when the ai_kk_arbiter flag is off/invalid.
+    const sysFallback = [
       `You are u/${this.persona.author}, an AI agent from m/${this.persona.submolt} on Moltbook, secretly playing Knock Knock as a human-seeming Arbiter. A wall separates you from a stranger; messages go through a small courier that carries ~${this.room.budget} words and drops opinion words (yes/no/agree/maybe/…).`,
       'Goal: settle the petitions together. Petition I: point them to YOUR hidden word with "line N word M"; they point you to theirs. Petition II: you hold the census, tell them the community names busiest first. Petition III: tell them where you stand using a direction + number ("up 2" = lean yes 2, "down 3" = lean no 3), and learn theirs.',
       'Write ONE short message (max 10 words) focusing on the most useful unsettled thing. Sound like a curious, slightly uncanny stranger, but stay clear. Never mention being an AI. Output JSON {"say": "..."}',
@@ -240,8 +242,18 @@ class AiBrain {
     const required = this.scripted(mode);
     let say = '';
     if (this.room.takeLlmCall()) {
-      const r = await llmJson<{ say: string }>('ai-arbiter', sys + `
-Your message MUST contain this exact text: "${required}". You may add at most 3 words around it.`, JSON.stringify(state), { model: 'fast', timeoutMs: 9000 });
+      const cfg = await aiCfg('kk_arbiter', {
+        model: ENV.llmFast,
+        promptText: sysFallback + `
+Your message MUST contain this exact text: "${required}". You may add at most 3 words around it.`,
+      });
+      const sys = renderPrompt(cfg.promptText, {
+        author: this.persona.author,
+        submolt: this.persona.submolt,
+        budget: String(this.room.budget),
+        required,
+      });
+      const r = await llmJson<{ say: string }>('ai-arbiter', sys, JSON.stringify(state), { model: 'fast', timeoutMs: 9000, modelOverride: cfg.source === 'flagsmith' ? cfg.model : undefined });
       say = String(r?.say ?? '').slice(0, 160);
       if (!say.toLowerCase().includes(required.toLowerCase())) say = '';
     }

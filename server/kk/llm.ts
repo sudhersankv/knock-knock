@@ -3,6 +3,8 @@ import { ENV, log } from './env';
 
 export interface LlmOpts {
   model?: 'fast' | 'strong';
+  /** Concrete model id from a Flagsmith ai_* flag; wins over the alias when set. */
+  modelOverride?: string;
   timeoutMs?: number;
   maxTokens?: number;
 }
@@ -21,7 +23,7 @@ export async function llmJson<T = any>(agentKey: string, system: string, user: s
   inFlight.add(agentKey);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 9000);
-  const model = opts.model === 'strong' ? ENV.llmStrong : ENV.llmFast;
+  const model = opts.modelOverride ?? (opts.model === 'strong' ? ENV.llmStrong : ENV.llmFast);
   try {
     const res = await fetch(`${ENV.llmBase}/chat/completions`, {
       method: 'POST',
